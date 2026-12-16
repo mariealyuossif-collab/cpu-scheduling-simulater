@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CPU Scheduling — محاكي جدولة المعالج</title>
+<style>
+  :root{
+    --bg:#f2f5fa; --card:#ffffff; --ink:#16203a; --muted:#69748a; --line:#e3e8f1;
+    --accent:#2f63f0; --accent-dark:#1f47b8; --idle:#e6eaf1; --bad:#c0392b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:"Segoe UI",Tahoma,"Noto Kufi Arabic","Helvetica Neue",Arial,sans-serif;
+    background:var(--bg); color:var(--ink); direction:rtl;
+    font-size:15px; line-height:1.55;
+    -webkit-text-size-adjust:100%;
+  }
+  .wrap{max-width:920px; margin:0 auto; padding:18px 14px 60px}
+  header h1{font-size:19px; margin:0 0 6px; letter-spacing:-.2px}
+  header p{margin:0; color:var(--muted); font-size:13px}
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:14px;
+    padding:14px; margin-top:14px; box-shadow:0 1px 2px rgba(20,32,64,.05);
+  }
+  .card h2{font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:600}
+
+  /* ---------- process table ---------- */
+  .tbl-scroll{overflow-x:auto; -webkit-overflow-scrolling:touch}
+  table.ptable{width:100%; border-collapse:collapse; font-size:14px}
+  table.ptable th{
+    font-size:11px; font-weight:600; color:var(--muted); text-align:center;
+    padding:0 4px 8px; border-bottom:1px solid var(--line); white-space:nowrap;
+  }
+  table.ptable td{padding:4px; text-align:center}
+  table.ptable input{
+    width:100%; min-width:56px; padding:9px 6px; border:1px solid var(--line);
+    border-radius:9px; font:inherit; font-size:14px; text-align:center;
+    background:#fbfcfe; color:var(--ink); direction:ltr;
+  }
+  table.ptable input:focus{outline:2px solid #cfdcff; border-color:var(--accent); background:#fff}
+  table.ptable input.bad{border-color:#e08a80; background:#fff6f5}
+  .del{
+    width:34px; height:34px; border-radius:9px; border:1px solid #ffd9d4;
+    background:#fff2f0; color:var(--bad); font-size:16px; line-height:1;
+    cursor:pointer; padding:0;
+  }
+  .del:active{transform:translateY(1px)}
+  .hint{font-size:12px; color:var(--muted); margin:10px 0 0}
+  .hint b{color:#3c4a63}
+
+  /* ---------- buttons / controls ---------- */
+  .toolbar{display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; margin-top:12px}
+  .btn{
+    border:none; border-radius:10px; padding:11px 15px; font:inherit; font-size:14px;
+    font-weight:600; cursor:pointer; background:#e9eefc; color:#26406f;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{background:var(--accent); color:#fff}
+  .btn.primary:active{background:var(--accent-dark)}
+  .btn.ghost{background:#fff; border:1px solid var(--line); color:var(--ink); font-weight:500}
+  .sel{display:flex; flex-direction:column; gap:4px; flex:1 1 220px; min-width:0}
+  .sel span{font-size:11px; color:var(--muted); font-weight:600}
+  select{
+    font:inherit; font-size:14px; padding:10px 10px; border-radius:10px;
+    border:1px solid var(--line); background:#fbfcfe; color:var(--ink); width:100%;
+  }
+  .msg{
+    margin-top:12px; border:1px solid #ffd6d0; background:#fff5f3; color:#8e2b1d;
+    border-radius:10px; padding:10px 12px; font-size:13px;
+  }
+  .msg ul{margin:4px 0 0; padding-inline-start:18px}
+  .msg li{margin:2px 0}
+
+  /* ---------- results ---------- */
+  .algo-block{
+    background:var(--card); border:1px solid var(--line); border-radius:14px;
+    margin-top:14px; box-shadow:0 1px 2px rgba(20,32,64,.05); overflow:hidden;
+  }
+  .algo-head{padding:13px 14px 11px; border-bottom:1px solid var(--line); background:#f8faff}
+  .algo-head h3{margin:0; font-size:15px; letter-spacing:-.1px}
+  .algo-head p{margin:3px 0 0; font-size:12px; color:var(--muted)}
+  .algo-body{padding:6px 14px 14px}
+  .lbl{
+    font-size:11px; font-weight:700; color:var(--muted); text-transform:uppercase;
+    letter-spacing:.6px; margin:12px 0 2px; direction:ltr; text-align:right;
+  }
+
+  /* ---------- gantt ---------- */
+  .gantt-scroll{
+    direction:ltr; overflow-x:auto; -webkit-overflow-scrolling:touch;
+    padding:10px 28px 30px 18px; margin:0 -14px;
+  }
+  .gantt{position:relative; height:46px; min-width:100%}
+  .gbar{
+    position:absolute; top:0; height:46px; border-radius:8px;
+    display:flex; align-items:center; justify-content:center;
+    font-size:11px; font-weight:700; color:#fff; letter-spacing:.3px;
+    white-space:nowrap; overflow:hidden; padding:0 2px;
+    box-shadow:inset 0 -1px 0 rgba(0,0,0,.12);
+  }
+  .gbar.idle{
+    background:repeating-linear-gradient(45deg,#e9edf4,#e9edf4 6px,#dde3ec 6px,#dde3ec 12px);
+    color:#7c879b; box-shadow:none;
+  }
+  .gbar.narrow{font-size:9.5px; padding:0 1px; letter-spacing:0}
+  .gtick{
+    position:absolute; top:52px; font-size:11px; color:var(--muted);
+    transform:translateX(-50%); font-variant-numeric:tabular-nums;
+  }
+  .gtick.last{transform:translateX(50%)}
+
+  /* ---------- results table ---------- */
+  table.rtable{
+    width:100%; border-collapse:collapse; font-size:13px;
+    font-variant-numeric:tabular-nums;
+  }
+  table.rtable th{
+    font-size:11px; font-weight:600; color:var(--muted); padding:6px 3px;
+    border-bottom:1px solid var(--line); white-space:nowrap;
+  }
+  table.rtable td{padding:8px 3px; text-align:center; border-bottom:1px solid #eef2f8}
+  table.rtable tbody tr:last-child td{border-bottom:none}
+  table.rtable tbody tr:nth-child(even){background:#fafbfe}
+  table.rtable td.pid{font-weight:700}
+  .scrollx{overflow-x:auto; -webkit-overflow-scrolling:touch}
+
+  .stats{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px}
+  .stat{
+    background:#f3f7ff; border:1px solid #dde7ff; border-radius:11px;
+    padding:9px 13px; font-size:11px; color:var(--muted); font-weight:600;
+  }
+  .stat b{display:block; font-size:16px; color:#1b3a8f; font-weight:700; margin-top:1px}
+  .stat.util b{color:#0b7a4b}
+
+  .verdict{
+    background:#effaf3; border:1px solid #c9ecd7; color:#14663c;
+    border-radius:11px; padding:11px 13px; font-size:13.5px; margin-top:14px; font-weight:600;
+  }
+  .verdict .t{font-weight:700}
+  .note{font-size:12px; color:var(--muted); margin-top:10px}
+  .tests summary{
+    cursor:pointer; font-size:13px; font-weight:600; color:#3c4a63;
+    list-style-position:inside; padding:2px 0;
+  }
+  .tests summary::marker{color:var(--accent)}
+  .tests pre{
+    margin:10px 0 0; font-size:11px; line-height:1.65; direction:ltr; text-align:left;
+    overflow-x:auto; color:#3a4a63; background:#f7f9fd; border:1px solid var(--line);
+    border-radius:9px; padding:10px; white-space:pre;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  footer{text-align:center; color:var(--muted); font-size:11.5px; margin-top:26px}
+
+  @media (max-width:420px){
+    .wrap{padding:14px 10px 50px}
+    table.ptable input{min-width:48px; padding:9px 4px; font-size:13.5px}
+    .gantt-scroll{padding:10px 24px 30px 14px; margin:0 -10px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>CPU Scheduling — محاكي جدولة المعالج</h1>
+    <p>اكتب الـ Processes، اختار الـ Algorithm، وشوف الـ Gantt Chart والـ Results على طول.</p>
+  </header>
+
+  <section class="card">
+    <h2>الـ Processes</h2>
+    <div class="tbl-scroll">
+      <table class="ptable">
+        <thead>
+          <tr>
+            <th>PID</th>
+            <th>Arrival<br>Time</th>
+            <th>Burst<br>Time</th>
+            <th>Priority</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="hint">Priority: <b>الرقم الأصغر = أولوية أعلى</b>. لو فيه تعادل، بنكسر التعادل بالـ Arrival Time الأقدم، وبعدها بترتيب الإدخال.</p>
+    <div class="toolbar">
+      <button class="btn ghost" id="addBtn" type="button">+ ضيف Process</button>
+      <button class="btn ghost" id="resetBtn" type="button">رجّع Test Case 1</button>
+      <button class="btn ghost" id="clearBtn" type="button">فضّي الجدول</button>
+    </div>
+    <div class="msg" id="msg" hidden></div>
+  </section>
+
+  <section class="card">
+    <h2>الـ Algorithm</h2>
+    <div class="toolbar">
+      <label class="sel">
+        <span>اختار Algorithm واحد</span>
+        <select id="algo">
+          <option value="FCFS">FCFS — First Come First Served</option>
+          <option value="SJF">SJF — Shortest Job First (Non-Preemptive)</option>
+          <option value="SRTF">SRTF — Shortest Remaining Time First (Preemptive)</option>
+          <option value="PRIO">Priority — Non-Preemptive</option>
+        </select>
+      </label>
+      <button class="btn primary" id="runBtn" type="button">احسب</button>
+      <button class="btn" id="allBtn" type="button">شوف الأربعة كلهم</button>
+    </div>
+  </section>
+
+  <div id="out"></div>
+
+  <details class="card tests">
+    <summary>الاختبارات الداخلية — <span id="testsum">…</span></summary>
+    <pre id="selftest"></pre>
+  </details>
+
+  <footer>CPU Scheduling Simulator · ملف واحد شغّال Offline من غير إنترنت</footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================
+     1) CORE — CPU scheduling algorithms
+     Matches the team's C# console project:
+       Priority : smaller number = higher priority; ties by earlier
+                  arrival, then by input order.
+       SJF      : non-preemptive; smallest burst among arrived;
+                  ties by earlier arrival, then input order.
+       SRTF     : preemptive, 1 time unit steps; smallest remaining;
+                  on a tie the running process continues.
+       FCFS     : stable sort by arrival, run in that order.
+       Idle     : when nothing is ready, insert an Idle segment and
+                  jump the clock to the next arrival.
+     ========================================================= */
+
+  var ALGOS = ['FCFS', 'SJF', 'SRTF', 'PRIO'];
+
+  var ALGO_INFO = {
+    FCFS: { name: 'FCFS', full: 'First Come First Served',
+            note: 'بيتنفّذ بترتيب الوصول، اللي جه الأول بيخلص الأول.' },
+    SJF:  { name: 'SJF', full: 'Shortest Job First — Non-Preemptive',
+            note: 'كل مرة بيختار أقصر Burst من اللي وصلوا، وبيكمّل فيه لآخره.' },
+    SRTF: { name: 'SRTF', full: 'Shortest Remaining Time First — Preemptive',
+            note: 'زي SJF بس بيقدر يقطع العملية لو وصلت واحدة وقتها المتبقي أقل.' },
+    PRIO: { name: 'Priority', full: 'Priority Scheduling — Non-Preemptive',
+            note: 'بيختار أقل رقم Priority (الأصغر = أهم) من اللي وصلوا، من غير قطع.' }
+  };
+
+  function cmpKeys(a, b) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return 0;
+  }
+
+  // input: [{pid, at, bt, pr}] in original input order
+  // returns { segments:[{pid,s,e}], rows:[...], end, avgTat, avgWt, util }
+  function simulate(input, algo) {
+    var n = input.length;
+    var p = input.map(function (x, i) {
+      return { pid: x.pid, at: x.at, bt: x.bt, pr: x.pr, idx: i };
+    });
+    var ct = new Array(n);
+    var segs = [];
+    var t = 0;
+
+    function idleJump(done) {
+      var next = Infinity;
+      for (var i = 0; i < n; i++) {
+        if (!done[i] && p[i].at < next) next = p[i].at;
+      }
+      if (next === Infinity) return false;
+      if (next > t) { segs.push({ pid: 'Idle', s: t, e: next }); t = next; }
+      return true;
+    }
+
+    if (algo === 'FCFS') {
+      var order = p.slice().sort(function (a, b) {
+        return (a.at - b.at) || (a.idx - b.idx);
+      });
+      for (var oi = 0; oi < order.length; oi++) {
+        var x = order[oi];
+        if (t < x.at) { segs.push({ pid: 'Idle', s: t, e: x.at }); t = x.at; }
+        segs.push({ pid: x.pid, s: t, e: t + x.bt });
+        t += x.bt;
+        ct[x.idx] = t;
+      }
+    } else {
+      var rem = p.map(function (x) { return x.bt; });
+      var done = p.map(function () { return false; });
+      var left = n;
+      var current = -1;   // index running in the previous time unit
+      var guard = 0;
+
+      while (left > 0 && guard++ < 500000) {
+        var best = -1, i;
+
+        if (algo === 'SRTF') {
+          var minRem = Infinity;
+          for (i = 0; i < n; i++) {
+            if (done[i] || p[i].at > t) continue;
+            if (rem[i] < minRem) minRem = rem[i];
+          }
+          if (minRem === Infinity) { if (!idleJump(done)) break; continue; }
+          // smallest remaining time wins; on a tie the running process keeps the CPU
+          for (i = 0; i < n; i++) {
+            if (done[i] || p[i].at > t || rem[i] !== minRem) continue;
+            if (i === current) { best = i; break; }
+            if (best < 0) best = i;
+          }
+          rem[best] -= 1;
+          segs.push({ pid: p[best].pid, s: t, e: t + 1 });
+          t += 1;
+          current = best;
+          if (rem[best] === 0) { done[best] = true; ct[best] = t; left--; }
+        } else {
+          var key = null;
+          for (i = 0; i < n; i++) {
+            if (done[i] || p[i].at > t) continue;
+            var k = (algo === 'SJF')
+              ? [p[i].bt, p[i].at, i]
+              : [p[i].pr, p[i].at, i];
+            if (key === null || cmpKeys(k, key) < 0) { key = k; best = i; }
+          }
+          if (best < 0) { if (!idleJump(done)) break; continue; }
+          segs.push({ pid: p[best].pid, s: t, e: t + p[best].bt });
+          t += p[best].bt;
+          ct[best] = t;
+          done[best] = true;
+          rem[best] = 0;
+          left--;
+        }
+      }
+    }
+
+    // merge touching segments with the same PID (SRTF emits 1-unit pieces)
+    var gantt = [];
+    for (var g = 0; g < segs.length; g++) {
+      var s = segs[g], last = gantt[gantt.length - 1];
+      if (last && last.pid === s.pid && last.e === s.s) last.e = s.e;
+      else gantt.push({ pid: s.pid, s: s.s, e: s.e });
+    }
+
+    var rows = [], sumTat = 0, sumWt = 0, busy = 0;
+    for (var r = 0; r < n; r++) {
+      var tat = ct[r] - p[r].at;
+      var wt = tat - p[r].bt;
+      rows.push({ pid: p[r].pid, at: p[r].at, bt: p[r].bt, pr: p[r].pr,
+                  ct: ct[r], tat: tat, wt: wt });
+      sumTat += tat; sumWt += wt; busy += p[r].bt;
+    }
+
+    var end = t;
+    return {
+      algo: algo,
+      gantt: gantt,
+      rows: rows,
+      end: end,
+      avgTat: n ? sumTat / n : 0,
+      avgWt: n ? sumWt / n : 0,
+      util: end > 0 ? (busy / end) * 100 : 0
+    };
+  }
+
+  /* =========================================================
+     2) SELF-TEST — the 20 expected numbers from the project
+     ========================================================= */
+  var TESTS = [
+    { name: 'Test Case 1',
+      procs: [{pid:'P1',at:0,bt:7,pr:2},{pid:'P2',at:2,bt:4,pr:1},
+              {pid:'P3',at:4,bt:1,pr:3},{pid:'P4',at:5,bt:4,pr:2}],
+      exp: { FCFS:[8.75,4.75], SJF:[8.00,4.00], SRTF:[7.00,3.00], PRIO:[9.50,5.50] } },
+    { name: 'Test Case 2',
+      procs: [{pid:'P1',at:0,bt:5,pr:3},{pid:'P2',at:1,bt:2,pr:1},
+              {pid:'P3',at:3,bt:6,pr:2},{pid:'P4',at:4,bt:1,pr:4}],
+      exp: { FCFS:[7.75,4.25], SJF:[6.25,2.75], SRTF:[5.50,2.00], PRIO:[7.75,4.25] } },
+    { name: 'Test Case 3',
+      procs: [{pid:'P1',at:0,bt:8,pr:2},{pid:'P2',at:1,bt:2,pr:1},
+              {pid:'P3',at:3,bt:1,pr:3},{pid:'P4',at:15,bt:2,pr:2}],
+      exp: { FCFS:[6.75,3.50], SJF:[6.50,3.25], SRTF:[4.00,0.75], PRIO:[6.75,3.50] } },
+    { name: 'Test Case 4',
+      procs: [{pid:'P1',at:0,bt:7,pr:4},{pid:'P2',at:0,bt:4,pr:2},
+              {pid:'P3',at:2,bt:1,pr:1},{pid:'P4',at:6,bt:2,pr:3}],
+      exp: { FCFS:[9.00,5.50], SJF:[6.75,3.25], SRTF:[5.50,2.00], PRIO:[6.75,3.25] } },
+    { name: 'Test Case 5',
+      procs: [{pid:'P1',at:1,bt:8,pr:2},{pid:'P2',at:2,bt:3,pr:3},
+              {pid:'P3',at:4,bt:5,pr:1},{pid:'P4',at:6,bt:2,pr:2}],
+      exp: { FCFS:[11.00,6.50], SJF:[10.00,5.50], SRTF:[7.75,3.25], PRIO:[11.25,6.75] } }
+  ];
+
+  function runSelfTest() {
+    var lines = [], pass = 0, total = 0, failures = [];
+    TESTS.forEach(function (tc) {
+      ALGOS.forEach(function (a) {
+        var res = simulate(tc.procs, a);
+        var e = tc.exp[a];
+        var ok = Math.abs(res.avgTat - e[0]) < 1e-9 && Math.abs(res.avgWt - e[1]) < 1e-9;
+        total++;
+        if (ok) pass++; else failures.push(tc.name + ' ' + a);
+        lines.push(
+          tc.name + ' ' + ALGO_INFO[a].name +
+          '  avgTAT=' + res.avgTat.toFixed(2) +
+          '  avgWT=' + res.avgWt.toFixed(2) +
+          '  expected=' + e[0].toFixed(2) + '/' + e[1].toFixed(2) +
+          '  util=' + res.util.toFixed(2) +
+          '  CT=[' + res.rows.map(function (r) { return r.ct; }).join(',') + ']' +
+          '  ' + (ok ? 'PASS' : 'FAIL')
+        );
+        if (!ok) console.error('MISMATCH', tc.name, a, res.avgTat, res.avgWt, e);
+      });
+    });
+    var summary = 'SELF-TEST: ' + pass + ' of ' + total + ' checks passed';
+    lines.push('');
+    lines.push(summary + (failures.length ? ' — FAILED: ' + failures.join(', ') : ''));
+    var el = document.getElementById('selftest');
+    if (el) el.textContent = lines.join('\n');
+    var sum = document.getElementById('testsum');
+    if (sum) sum.textContent = pass + ' من ' + total + (pass === total ? ' صح ✓' : ' — في ' + failures.length + ' فشل');
+    console.log(lines.join('\n'));
+    return { pass: pass, total: total, failures: failures, lines: lines };
+  }
+
+  window.__sched = { simulate: simulate, runSelfTest: runSelfTest, ALGOS: ALGOS, ALGO_INFO: ALGO_INFO, TESTS: TESTS };
+
+  /* =========================================================
+     3) UI — table, validation, rendering
+     ========================================================= */
+
+  var TEST_CASE_1 = [
+    { pid: 'P1', at: 0, bt: 7, pr: 2 },
+    { pid: 'P2', at: 2, bt: 4, pr: 1 },
+    { pid: 'P3', at: 4, bt: 1, pr: 3 },
+    { pid: 'P4', at: 5, bt: 4, pr: 2 }
+  ];
+
+  var PALETTE = ['#3b6ef6', '#0f9d58', '#e8710a', '#8e44ad',
+                 '#d81b60', '#00838f', '#5b6b8c', '#b8860b'];
+  var colorMap = {};
+
+  function colorFor(pid) {
+    if (!colorMap[pid]) {
+      colorMap[pid] = PALETTE[Object.keys(colorMap).length % PALETTE.length];
+    }
+    return colorMap[pid];
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  var $rows = document.getElementById('rows');
+  var $out = document.getElementById('out');
+  var $msg = document.getElementById('msg');
+
+  function cell(value, ph, bad, isPid) {
+    return '<td><input type="text" ' + (isPid ? '' : 'inputmode="numeric" ') +
+           'autocomplete="off" spellcheck="false" ' +
+           'value="' + esc(value) + '" placeholder="' + esc(ph) + '"' +
+           (bad ? ' class="bad"' : '') + '></td>';
+  }
+
+  function addRow(data) {
+    data = data || {};
+    var tr = document.createElement('tr');
+    tr.innerHTML =
+      cell(data.pid != null ? data.pid : '', 'P1', false, true) +
+      cell(data.at != null ? data.at : '', '0', false) +
+      cell(data.bt != null ? data.bt : '', '1', false) +
+      cell(data.pr != null ? data.pr : '', '1', false) +
+      '<td><button class="del" type="button" title="امسح الصف">×</button></td>';
+    $rows.appendChild(tr);
+    tr.querySelector('.del').addEventListener('click', function () {
+      tr.parentNode.removeChild(tr);
+    });
+    return tr;
+  }
+
+  function loadRows(list) {
+    $rows.innerHTML = '';
+    list.forEach(function (x) { addRow(x); });
+  }
+
+  function readTable() {
+    var trs = Array.prototype.slice.call($rows.querySelectorAll('tr'));
+    var procs = [], errors = [], seen = {};
+    var totalBurst = 0;
+
+    if (trs.length === 0) {
+      errors.push('الجدول فاضي. ضيف Process الأول وبعدين احسب.');
+      return { procs: procs, errors: errors };
+    }
+
+    trs.forEach(function (tr, i) {
+      var ins = tr.querySelectorAll('input');
+      var pidEl = ins[0], atEl = ins[1], btEl = ins[2], prEl = ins[3];
+      [pidEl, atEl, btEl, prEl].forEach(function (el) { el.classList.remove('bad'); });
+
+      var pid = pidEl.value.trim();
+      var at = atEl.value.trim();
+      var bt = btEl.value.trim();
+      var pr = prEl.value.trim();
+      var okRow = true;
+      var who = pid || ('الصف رقم ' + (i + 1));
+
+      if (pid === '') {
+        errors.push('الصف رقم ' + (i + 1) + ' من غير PID. اكتب اسم للـ Process.');
+        pidEl.classList.add('bad'); okRow = false;
+      } else if (seen[pid.toLowerCase()]) {
+        errors.push('في PID متكرر: "' + pid + '". كل Process لازم يكون ليه PID مختلف.');
+        pidEl.classList.add('bad'); okRow = false;
+      } else {
+        seen[pid.toLowerCase()] = true;
+      }
+
+      if (!/^\d+$/.test(at)) {
+        errors.push('Arrival Time بتاع ' + who + ' لازم يكون رقم صحيح 0 أو أكبر.');
+        atEl.classList.add('bad'); okRow = false;
+      }
+      if (!/^\d+$/.test(bt) || parseInt(bt, 10) < 1) {
+        errors.push('Burst Time بتاع ' + who + ' لازم يكون 1 على الأقل.');
+        btEl.classList.add('bad'); okRow = false;
+      }
+      if (!/^\d+$/.test(pr)) {
+        errors.push('Priority بتاع ' + who + ' لازم يكون رقم صحيح 0 أو أكبر.');
+        prEl.classList.add('bad'); okRow = false;
+      }
+
+      if (okRow) {
+        var atN = parseInt(at, 10), btN = parseInt(bt, 10), prN = parseInt(pr, 10);
+        totalBurst += btN;
+        procs.push({ pid: pid, at: atN, bt: btN, pr: prN });
+      }
+    });
+
+    if (errors.length === 0 && totalBurst > 20000) {
+      errors.push('مجموع الـ Burst Time كبير أوي (' + totalBurst + '). خليه أقل من 20000 عشان المحاكاة تخلص بسرعة.');
+    }
+    return { procs: procs, errors: errors };
+  }
+
+  function showErrors(list) {
+    $msg.innerHTML = '<b>في حاجات محتاجة تتصحح:</b><ul>' +
+      list.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>';
+    $msg.hidden = false;
+  }
+
+  function clearErrors() {
+    $msg.hidden = true;
+    $msg.innerHTML = '';
+  }
+
+  /* ---------- rendering ---------- */
+
+  function fmt(n) { return (Math.round(n * 100) / 100).toFixed(2); }
+
+  function ganttHTML(res) {
+    var end = res.end > 0 ? res.end : 1;
+    var minPx = Math.min(end * 18, 6000);
+    var h = '<div class="gantt-scroll"><div class="gantt" ' +
+            'style="min-width:max(100%,' + minPx + 'px)">';
+
+    res.gantt.forEach(function (g) {
+      var left = (g.s / end) * 100;
+      var width = ((g.e - g.s) / end) * 100;
+      var isIdle = g.pid === 'Idle';
+      var share = (g.e - g.s) / end;
+      var style = 'left:' + left + '%;width:' + width + '%;' +
+                  (isIdle ? '' : 'background:' + colorFor(g.pid));
+      h += '<div class="gbar' + (isIdle ? ' idle' : '') + (share < 0.085 ? ' narrow' : '') +
+           '" style="' + style + '"' +
+           ' title="' + esc(isIdle ? 'Idle' : g.pid) + ' · ' + g.s + ' → ' + g.e + '">' +
+           esc(isIdle ? 'Idle' : g.pid) + '</div>';
+      h += '<span class="gtick" style="left:' + left + '%">' + g.s + '</span>';
+    });
+
+    h += '<span class="gtick last" style="left:100%">' + end + '</span>';
+    h += '</div></div>';
+    return h;
+  }
+
+  function tableHTML(res) {
+    var h = '<div class="scrollx"><table class="rtable"><thead><tr>' +
+            '<th>PID</th><th>AT</th><th>BT</th><th>Priority</th>' +
+            '<th>CT</th><th>TAT</th><th>WT</th></tr></thead><tbody>';
+    res.rows.forEach(function (r) {
+      h += '<tr>' +
+           '<td class="pid">' + esc(r.pid) + '</td>' +
+           '<td>' + r.at + '</td>' +
+           '<td>' + r.bt + '</td>' +
+           '<td>' + r.pr + '</td>' +
+           '<td><b>' + r.ct + '</b></td>' +
+           '<td>' + r.tat + '</td>' +
+           '<td>' + r.wt + '</td>' +
+           '</tr>';
+    });
+    h += '</tbody></table></div>';
+    h += '<p class="note">CT = Completion Time · TAT = Turnaround Time (CT − AT) · ' +
+         'WT = Waiting Time (TAT − BT) · الترتيب زي ما دخّلتيه</p>';
+    return h;
+  }
+
+  function statsHTML(res) {
+    return '<div class="stats">' +
+      '<div class="stat">متوسط Turnaround<b>' + fmt(res.avgTat) + '</b></div>' +
+      '<div class="stat">متوسط Waiting<b>' + fmt(res.avgWt) + '</b></div>' +
+      '<div class="stat util">CPU Utilization<b>' + fmt(res.util) + '%</b></div>' +
+      '<div class="stat">إجمالي الوقت (Elapsed)<b>' + res.end + '</b></div>' +
+      '</div>';
+  }
+
+  function blockHTML(res) {
+    var info = ALGO_INFO[res.algo];
+    return '<section class="algo-block">' +
+      '<div class="algo-head">' +
+        '<h3>' + esc(info.name) + ' <span style="font-weight:400;color:#69748a;font-size:12.5px">— ' + esc(info.full) + '</span></h3>' +
+        '<p>' + esc(info.note) + '</p>' +
+      '</div>' +
+      '<div class="algo-body">' +
+        '<div class="lbl">Gantt Chart</div>' + ganttHTML(res) +
+        '<div class="lbl">Results</div>' + tableHTML(res) +
+        statsHTML(res) +
+      '</div>' +
+    '</section>';
+  }
+
+  function verdictHTML(results) {
+    var best = Infinity;
+    results.forEach(function (r) { if (r.avgWt < best) best = r.avgWt; });
+    var winners = results.filter(function (r) { return Math.abs(r.avgWt - best) < 1e-9; })
+                         .map(function (r) { return ALGO_INFO[r.algo].name; });
+    var names = winners.length > 1
+      ? winners.slice(0, -1).join(' و ') + ' و ' + winners[winners.length - 1]
+      : winners[0];
+    var text = winners.length > 1
+      ? 'أقل متوسط Waiting Time كان عند <span class="t">' + esc(names) + '</span> بالتساوي (' + fmt(best) + ')'
+      : 'أقل متوسط Waiting Time كان عند <span class="t">' + esc(names) + '</span> (' + fmt(best) + ')';
+    return '<div class="verdict">' + text + '</div>';
+  }
+
+  /* ---------- actions ---------- */
+
+  function runOne() {
+    clearErrors();
+    var t = readTable();
+    if (t.errors.length) { showErrors(t.errors); $out.innerHTML = ''; return; }
+    colorMap = {};
+    var res = simulate(t.procs, document.getElementById('algo').value);
+    $out.innerHTML = blockHTML(res);
+    reveal();
+  }
+
+  function runAll() {
+    clearErrors();
+    var t = readTable();
+    if (t.errors.length) { showErrors(t.errors); $out.innerHTML = ''; return; }
+    colorMap = {};
+    var results = ALGOS.map(function (a) { return simulate(t.procs, a); });
+    $out.innerHTML = verdictHTML(results) + results.map(blockHTML).join('');
+    reveal();
+  }
+
+  var booted = false;
+  function reveal() {
+    if (!booted) return;  // don't scroll past the form on first open
+    try { $out.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { $out.scrollIntoView(); }
+  }
+
+  document.getElementById('runBtn').addEventListener('click', runOne);
+  document.getElementById('allBtn').addEventListener('click', runAll);
+
+  document.getElementById('addBtn').addEventListener('click', function () {
+    var tr = addRow({});
+    var input = tr.querySelector('input');
+    if (input) input.focus();
+  });
+
+  document.getElementById('resetBtn').addEventListener('click', function () {
+    clearErrors();
+    loadRows(TEST_CASE_1);
+    runOne();
+  });
+
+  document.getElementById('clearBtn').addEventListener('click', function () {
+    clearErrors();
+    $rows.innerHTML = '';
+    $out.innerHTML = '';
+    showErrors(['الجدول فضي. اضغط "ضيف Process" وابدأ من الأول.']);
+  });
+
+  $rows.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); runOne(); }
+  });
+
+  /* ---------- boot ---------- */
+  loadRows(TEST_CASE_1);
+  runOne();
+  booted = true;
+  var testResult = runSelfTest();
+  window.__sched.selfTestResults = testResult;
+
+})();
+</script>
+</body>
+</html>
