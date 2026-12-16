@@ -170,6 +170,16 @@
 
   <section class="card">
     <h2>الـ Processes</h2>
+    <label class="sel" style="margin:0 0 12px">
+      <span>اختار Test Case</span>
+      <select id="testCase">
+        <option value="0">Test Case 1</option>
+        <option value="1">Test Case 2</option>
+        <option value="2">Test Case 3</option>
+        <option value="3">Test Case 4</option>
+        <option value="4">Test Case 5</option>
+      </select>
+    </label>
     <div class="tbl-scroll">
       <table class="ptable">
         <thead>
@@ -187,7 +197,7 @@
     <p class="hint">Priority: <b>الرقم الأصغر = أولوية أعلى</b>. لو فيه تعادل، بنكسر التعادل بالـ Arrival Time الأقدم، وبعدها بترتيب الإدخال.</p>
     <div class="toolbar">
       <button class="btn ghost" id="addBtn" type="button">+ ضيف Process</button>
-      <button class="btn ghost" id="resetBtn" type="button">رجّع Test Case 1</button>
+      <button class="btn ghost" id="resetBtn" type="button">رجّع بيانات الحالة</button>
       <button class="btn ghost" id="clearBtn" type="button">فضّي الجدول</button>
     </div>
     <div class="msg" id="msg" hidden></div>
@@ -431,12 +441,10 @@
      3) UI — table, validation, rendering
      ========================================================= */
 
-  var TEST_CASE_1 = [
-    { pid: 'P1', at: 0, bt: 7, pr: 2 },
-    { pid: 'P2', at: 2, bt: 4, pr: 1 },
-    { pid: 'P3', at: 4, bt: 1, pr: 3 },
-    { pid: 'P4', at: 5, bt: 4, pr: 2 }
-  ];
+  function selectedTestCase() {
+    var index = parseInt(document.getElementById('testCase').value, 10);
+    return TESTS[index] || TESTS[0];
+  }
 
   var PALETTE = ['#3b6ef6', '#0f9d58', '#e8710a', '#8e44ad',
                  '#d81b60', '#00838f', '#5b6b8c', '#b8860b'];
@@ -674,6 +682,11 @@
 
   document.getElementById('runBtn').addEventListener('click', runOne);
   document.getElementById('allBtn').addEventListener('click', runAll);
+  document.getElementById('testCase').addEventListener('change', function () {
+    clearErrors();
+    loadRows(selectedTestCase().procs);
+    $out.innerHTML = '';
+  });
 
   document.getElementById('addBtn').addEventListener('click', function () {
     var tr = addRow({});
@@ -683,7 +696,7 @@
 
   document.getElementById('resetBtn').addEventListener('click', function () {
     clearErrors();
-    loadRows(TEST_CASE_1);
+    loadRows(selectedTestCase().procs);
     runOne();
   });
 
@@ -699,7 +712,7 @@
   });
 
   /* ---------- boot ---------- */
-  loadRows(TEST_CASE_1);
+  loadRows(selectedTestCase().procs);
   runOne();
   booted = true;
   var testResult = runSelfTest();
